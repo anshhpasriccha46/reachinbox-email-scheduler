@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev:api": "tsx watch src/server.ts",
+    "dev:worker": "tsx watch src/worker.ts",
+    "start:worker": "node dist/worker.js",
     "build": "tsc",
     "start:api": "node dist/server.js",
     "typecheck": "tsc --noEmit",
