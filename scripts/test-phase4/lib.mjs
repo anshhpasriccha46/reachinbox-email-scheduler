@@ -18,6 +18,7 @@ const pg = require("pg");
 const ioredis = require("ioredis");
 export const Redis = ioredis.Redis ?? ioredis.default ?? ioredis;
 export const { Queue } = require("bullmq");
+const jwt = require("jsonwebtoken");
 
 export const CONFIG = {
   dbName: "scheduler_p4test",
@@ -130,6 +131,8 @@ const BASE_ENV = {
   ELASTICSEARCH_URL: CONFIG.esUrl,
   ELASTICSEARCH_INDEX: CONFIG.esIndex,
   JWT_SECRET: crypto.randomBytes(32).toString("hex"),
+  GOOGLE_CLIENT_ID: "sandbox-client.apps.googleusercontent.com",
+  GOOGLE_CLIENT_SECRET: "sandbox-client-secret",
   WORKER_CONCURRENCY: "5",
   SEND_MAX_ATTEMPTS: "5",
   RETRY_BACKOFF_MS: "5000",
@@ -282,17 +285,28 @@ export async function boot(overrides = {}, { workers = 1, nodeOptions } = {}) {
 }
 
 // ---------------------------------------------------------------- API and data helpers
-export async function postCampaign(body) {
-  const response = await fetch(`${API}/campaigns`, {
+// A login cookie for a sandbox user, signed the same way the API signs its own.
+export function sessionCookie(userId = "dev-user", { secret = BASE_ENV.JWT_SECRET, expiresIn = 3600 } = {}) {
+  return `session=${jwt.sign({}, secret, { subject: userId, expiresIn, algorithm: "HS256" })}`;
+}
+
+// fetch against the sandbox API, logged in as the sandbox dev user unless told otherwise.
+export function apiFetch(path, { cookie = sessionCookie(), headers = {}, ...options } = {}) {
+  return fetch(`${API}${path}`, { ...options, headers: { ...(cookie ? { cookie } : {}), ...headers } });
+}
+
+export async function postCampaign(body, cookie) {
+  const response = await apiFetch("/campaigns", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+    ...(cookie !== undefined ? { cookie } : {}),
   });
   return { status: response.status, body: await response.json().catch(() => null) };
 }
 
-export async function campaign({ recipients, startAt, delayMs = 0, hourlyLimit = 100000, subject = "test" }) {
-  const result = await postCampaign({ subject, body: "x", recipients, startAt: new Date(startAt).toISOString(), delayMs, hourlyLimit });
+export async function campaign({ recipients, startAt, delayMs = 0, hourlyLimit = 100000, subject = "test", cookie }) {
+  const result = await postCampaign({ subject, body: "x", recipients, startAt: new Date(startAt).toISOString(), delayMs, hourlyLimit }, cookie);
   if (result.status !== 201) throw new Error(`campaign rejected: ${result.status} ${JSON.stringify(result.body)}`);
   return result.body;
 }

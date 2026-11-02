@@ -5,3 +5,11 @@ backend/src/generated/
 .env.local
 *.log
 .DS_Store
+# Database backups (hold real data). Not *.sql: Prisma migrations are .sql files and must be tracked.
+backup-*.sql
+*.dump
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
+.playwright/
+# Local Claude Code settings and skills
+.claude/

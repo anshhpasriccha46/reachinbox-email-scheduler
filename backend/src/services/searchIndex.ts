@@ -110,6 +110,7 @@ async function indexWhere(where: Prisma.EmailWhereInput) {
 
 export const indexEmails = (emailIds: string[]) => indexWhere({ id: { in: emailIds } });
 export const indexCampaign = (campaignId: string) => indexWhere({ campaignId });
+export const indexUserEmails = (userId: string) => indexWhere({ userId });
 export const reindexAll = () => indexWhere({});
 
 export interface SearchOptions {

@@ -12,6 +12,16 @@ const schema = z.object({
   ELASTICSEARCH_INDEX: z.string().regex(/^[a-z0-9_-]+$/).default("emails"),
 
   JWT_SECRET: z.string().min(32),
+  SESSION_DAYS: z.coerce.number().int().positive().max(30).default(7),
+
+  // Google login. The redirect URI registered in Google Cloud must equal GOOGLE_CALLBACK_URL.
+  GOOGLE_CLIENT_ID: z.string().min(1),
+  GOOGLE_CLIENT_SECRET: z.string().min(1),
+  GOOGLE_CALLBACK_URL: z.url().default("http://localhost:4000/auth/google/callback"),
+  // Google's endpoints. Only the test suite changes these, to point at a fake Google server.
+  GOOGLE_AUTH_URL: z.url().default("https://accounts.google.com/o/oauth2/v2/auth"),
+  GOOGLE_TOKEN_URL: z.url().default("https://oauth2.googleapis.com/token"),
+  GOOGLE_USERINFO_URL: z.url().default("https://openidconnect.googleapis.com/v1/userinfo"),
 
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(5),
   SEND_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
@@ -25,9 +35,7 @@ const schema = z.object({
   BULL_BOARD_USER: z.string().min(1).optional(),
   BULL_BOARD_PASSWORD: z.string().min(8).optional(),
 
-  // Not needed until Google login (Phase 6) and Slack (Phase 8) are built.
-  GOOGLE_CLIENT_ID: z.string().optional(),
-  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  // Not needed until Slack (Phase 8) is built.
   SLACK_CLIENT_ID: z.string().optional(),
   SLACK_CLIENT_SECRET: z.string().optional(),
 });

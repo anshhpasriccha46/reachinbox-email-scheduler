@@ -3,16 +3,8 @@ import { prisma } from "../src/lib/prisma.js";
 
 const SENDER_COUNT = 3;
 
-// Stands in for a logged-in user until Google login is built in Phase 6.
-async function seedDevUser() {
-  await prisma.user.upsert({
-    where: { email: "dev@example.com" },
-    update: {},
-    create: { email: "dev@example.com", name: "Dev User" },
-  });
-}
-
 // Ethereal hands out throwaway SMTP accounts through its API, so senders need no manual signup.
+// Users are not seeded: they are created on their first Google login.
 async function seedSenders() {
   // Nodemailer otherwise returns the same cached account on every call.
   process.env.ETHEREAL_CACHE = "no";
@@ -35,7 +27,6 @@ async function seedSenders() {
   }
 }
 
-await seedDevUser();
 await seedSenders();
 console.log(`Seed complete: ${await prisma.sender.count()} senders`);
 await prisma.$disconnect();

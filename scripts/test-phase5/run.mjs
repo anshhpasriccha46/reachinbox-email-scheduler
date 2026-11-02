@@ -8,6 +8,7 @@ import {
   API,
   CONFIG,
   alignToWindow,
+  apiFetch,
   boot,
   campaign,
   check,
@@ -55,7 +56,7 @@ async function esDocs() {
 }
 
 async function search(params) {
-  const response = await fetch(`${API}/emails/search?${new URLSearchParams(params)}`);
+  const response = await apiFetch(`/emails/search?${new URLSearchParams(params)}`);
   return { status: response.status, body: await response.json().catch(() => null) };
 }
 
@@ -64,7 +65,7 @@ async function startApiIgnoringHealth(overrides) {
   const api = startProc("api", "server", overrides);
   const up = await waitFor(async () => {
     try {
-      return (await fetch(`${API}/emails?status=sent`)).status === 200;
+      return (await apiFetch("/emails?status=sent")).status === 200;
     } catch {
       return false;
     }
@@ -208,7 +209,7 @@ test("SR5", "Elasticsearch down: sending carries on, search says so, then recove
   await campaign({ subject: "Outage test", recipients: ["o1@x.test", "o2@x.test", "o3@x.test"], startAt: Date.now() + 2000 });
   const done = await waitDone(30000);
   const searchDown = await search({ q: "outage" });
-  const list = await fetch(`${API}/emails?status=sent`);
+  const list = await apiFetch("/emails?status=sent");
   const health = await (await fetch(`${API}/health`)).json();
   check("SR5", "all 3 emails still sent", done && sends.length === 3 && (await statusCounts()).SENT === 3, json(await statusCounts()));
   check("SR5", "search answers 503 with a clear message", searchDown.status === 503 && /unavailable/i.test(searchDown.body?.error ?? ""), `${searchDown.status} ${json(searchDown.body)}`);
