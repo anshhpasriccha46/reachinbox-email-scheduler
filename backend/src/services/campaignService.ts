@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { env } from "../config/env.js";
 import { chunk } from "../lib/chunk.js";
 import { prisma } from "../lib/prisma.js";
+import { redis } from "../lib/redis.js";
 import { HttpError } from "../middleware/errorHandler.js";
 import { enqueueEmails } from "../queues/emailQueue.js";
 
@@ -58,7 +59,17 @@ export async function createCampaign(userId: string, input: CreateCampaignInput)
     { timeout: 60_000 },
   );
 
-  await enqueueEmails(emails);
+  // The rows are already saved, so a Redis failure isn't an error for the caller: retrying would
+  // create a second campaign. Reconcile queues these emails as soon as Redis is back.
+  try {
+    // BullMQ would otherwise wait indefinitely if Redis has been down since startup.
+    if (redis.status !== "ready") {
+      throw new Error("Redis is not connected");
+    }
+    await enqueueEmails(emails);
+  } catch (error) {
+    console.error(`Could not queue campaign ${campaignId} yet:`, error);
+  }
 
   return {
     campaignId,

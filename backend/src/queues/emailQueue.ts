@@ -1,4 +1,5 @@
 import { Queue } from "bullmq";
+import { env } from "../config/env.js";
 import { chunk } from "../lib/chunk.js";
 import { redis } from "../lib/redis.js";
 
@@ -15,10 +16,14 @@ export interface EmailJobData {
 export const emailQueue = new Queue<EmailJobData>(EMAIL_QUEUE_NAME, {
   connection: redis,
   defaultJobOptions: {
+    attempts: env.SEND_MAX_ATTEMPTS,
+    backoff: { type: "exponential", delay: env.RETRY_BACKOFF_MS },
     removeOnComplete: { age: ONE_DAY_SECONDS, count: 1000 },
     removeOnFail: { age: 7 * ONE_DAY_SECONDS },
   },
 });
+
+emailQueue.on("error", (error) => console.error(`Queue error: ${error.message}`));
 
 export async function enqueueEmails(emails: { id: string; scheduledAt: Date }[]) {
   for (const batch of chunk(emails, ENQUEUE_BATCH_SIZE)) {

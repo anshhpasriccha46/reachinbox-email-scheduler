@@ -13,6 +13,8 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32),
 
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(5),
+  SEND_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  RETRY_BACKOFF_MS: z.coerce.number().int().positive().default(5000),
   MIN_DELAY_MS: z.coerce.number().int().nonnegative().default(2000),
   MAX_EMAILS_PER_HOUR_PER_SENDER: z.coerce.number().int().positive().default(200),
 
