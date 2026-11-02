@@ -17,6 +17,8 @@ const schema = z.object({
   RETRY_BACKOFF_MS: z.coerce.number().int().positive().default(5000),
   MIN_DELAY_MS: z.coerce.number().int().nonnegative().default(2000),
   MAX_EMAILS_PER_HOUR_PER_SENDER: z.coerce.number().int().positive().default(200),
+  // The length of the window the hourly limit counts over. One hour in production; shorter only in tests.
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(3_600_000),
 
   // Not needed until Google login (Phase 6) and Slack (Phase 8) are built.
   GOOGLE_CLIENT_ID: z.string().optional(),

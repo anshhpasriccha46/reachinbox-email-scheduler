@@ -17,6 +17,20 @@ export interface CreateCampaignInput {
   hourlyLimit: number;
 }
 
+const ROTATION_KEY = "senders:rotation";
+
+// Senders take turns across all campaigns, not just within one, so small campaigns don't all land
+// on the first sender. The counter lives in Redis so every API instance shares it. If Redis is
+// down, rotation restarts from the first sender, which only affects balance and never correctness.
+async function reserveRotation(count: number) {
+  try {
+    if (redis.status !== "ready") return 0;
+    return (await redis.incrby(ROTATION_KEY, count)) - count;
+  } catch {
+    return 0;
+  }
+}
+
 export async function createCampaign(userId: string, input: CreateCampaignInput) {
   const senders = await prisma.sender.findMany({ orderBy: { createdAt: "asc" } });
   if (senders.length === 0) {
@@ -27,11 +41,13 @@ export async function createCampaign(userId: string, input: CreateCampaignInput)
   const delayMs = Math.max(input.delayMs, env.MIN_DELAY_MS);
   const campaignId = randomUUID();
 
+  const rotationStart = await reserveRotation(recipients.length);
+
   const emails = recipients.map((recipient, index) => ({
     id: randomUUID(),
     campaignId,
     userId,
-    senderId: senders[index % senders.length].id,
+    senderId: senders[(rotationStart + index) % senders.length].id,
     recipient,
     subject: input.subject,
     body: input.body,
