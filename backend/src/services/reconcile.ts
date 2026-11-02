@@ -2,6 +2,7 @@ import { EmailStatus } from "../generated/prisma/client.js";
 import { chunk } from "../lib/chunk.js";
 import { prisma } from "../lib/prisma.js";
 import { emailQueue, enqueueEmails } from "../queues/emailQueue.js";
+import { requestEmailIndex } from "../queues/searchIndexQueue.js";
 
 const BATCH_SIZE = 500;
 const FINISHED_STATES = ["completed", "failed"];
@@ -49,6 +50,10 @@ export async function reconcileEmails() {
       where: { id: { in: interrupted }, status: EmailStatus.SENDING },
       data: { status: EmailStatus.FAILED, error: INTERRUPTED_ERROR },
     });
+    // Emails missing from Redis may also have missed their search update.
+    for (const batch of chunk([...toQueue.map((e) => e.id), ...interrupted], BATCH_SIZE)) {
+      await requestEmailIndex(batch);
+    }
 
     console.log(
       `Reconcile checked ${emails.length} emails: ${toQueue.length} re-queued, ${interrupted.length} marked interrupted`,

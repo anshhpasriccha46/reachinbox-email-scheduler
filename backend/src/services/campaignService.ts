@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma.js";
 import { redis } from "../lib/redis.js";
 import { HttpError } from "../middleware/errorHandler.js";
 import { enqueueEmails } from "../queues/emailQueue.js";
+import { requestCampaignIndex } from "../queues/searchIndexQueue.js";
 
 const INSERT_BATCH_SIZE = 1000;
 
@@ -86,6 +87,7 @@ export async function createCampaign(userId: string, input: CreateCampaignInput)
   } catch (error) {
     console.error(`Could not queue campaign ${campaignId} yet:`, error);
   }
+  await requestCampaignIndex(campaignId);
 
   return {
     campaignId,

@@ -13,7 +13,8 @@
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
     "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "es:reindex": "tsx src/scripts/reindexSearch.ts"
   },
   "dependencies": {
     "@bull-board/api": "^9.11.0",

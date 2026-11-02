@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { prisma } from "./lib/prisma.js";
 import { redis } from "./lib/redis.js";
 import { emailQueue } from "./queues/emailQueue.js";
+import { searchIndexQueue } from "./queues/searchIndexQueue.js";
 import { reconcileEmails } from "./services/reconcile.js";
 
 // Fires on startup and every time Redis comes back, so lost jobs are restored without polling.
@@ -16,6 +17,7 @@ async function shutdown(signal: string) {
   console.log(`${signal} received, shutting down`);
   server.close();
   await emailQueue.close();
+  await searchIndexQueue.close();
   await prisma.$disconnect();
   await redis.quit();
   process.exit(0);

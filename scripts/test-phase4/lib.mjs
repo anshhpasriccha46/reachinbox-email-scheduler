@@ -24,10 +24,14 @@ export const CONFIG = {
   redisDb: 2,
   apiPort: 4002,
   stubPort: 2526,
+  esUrl: "http://localhost:9200",
+  esIndex: "emails_sandbox",
   pgAdminUrl: "postgresql://app:app@localhost:5432/postgres",
   pgRealUrl: "postgresql://app:app@localhost:5432/scheduler",
 };
-if (CONFIG.dbName === "scheduler" || CONFIG.redisDb === 0) throw new Error("sandbox must not use the real database");
+if (CONFIG.dbName === "scheduler" || CONFIG.redisDb === 0 || CONFIG.esIndex === "emails") {
+  throw new Error("sandbox must not use the real database, Redis database or search index");
+}
 
 const SANDBOX_DB_URL = `postgresql://app:app@localhost:5432/${CONFIG.dbName}`;
 const SANDBOX_REDIS_URL = `redis://localhost:6379/${CONFIG.redisDb}`;
@@ -123,7 +127,8 @@ const BASE_ENV = {
   FRONTEND_URL: "http://localhost:5173",
   DATABASE_URL: SANDBOX_DB_URL,
   REDIS_URL: SANDBOX_REDIS_URL,
-  ELASTICSEARCH_URL: "http://localhost:9200",
+  ELASTICSEARCH_URL: CONFIG.esUrl,
+  ELASTICSEARCH_INDEX: CONFIG.esIndex,
   JWT_SECRET: crypto.randomBytes(32).toString("hex"),
   WORKER_CONCURRENCY: "5",
   SEND_MAX_ATTEMPTS: "5",
@@ -133,7 +138,17 @@ const BASE_ENV = {
   RATE_LIMIT_WINDOW_MS: String(WINDOW_HOUR),
 };
 
-function childEnv(overrides = {}) {
+// Drops only the sandbox search index.
+export async function deleteSandboxIndex() {
+  await fetch(`${CONFIG.esUrl}/${CONFIG.esIndex}`, { method: "DELETE" }).catch(() => {});
+}
+
+// Runs a backend script (from backend/src) against the sandbox and returns its output.
+export function runScript(file, overrides = {}) {
+  return execSync(`node node_modules/tsx/dist/cli.mjs src/${file}`, { cwd: BACKEND, env: childEnv(overrides), stdio: "pipe" }).toString();
+}
+
+export function childEnv(overrides = {}) {
   const env = { ...process.env };
   for (const key of Object.keys(BASE_ENV)) delete env[key];
   // DOTENV_PATH points dotenv at the temporary file, so the real backend/.env is never read.
@@ -161,6 +176,7 @@ export async function createSandbox() {
   redis = new Redis(SANDBOX_REDIS_URL);
   if (redis.options.db !== CONFIG.redisDb) throw new Error("refusing to use a Redis database other than the sandbox one");
   await redis.flushdb();
+  await deleteSandboxIndex();
 }
 
 export async function destroySandbox() {
@@ -168,6 +184,7 @@ export async function destroySandbox() {
   await redis?.flushdb();
   await redis?.quit();
   await db?.end();
+  await deleteSandboxIndex();
   const admin = new pg.Client({ connectionString: CONFIG.pgAdminUrl });
   await admin.connect();
   await admin.query(`DROP DATABASE IF EXISTS ${CONFIG.dbName} WITH (FORCE)`);
@@ -188,6 +205,7 @@ export async function reset(count = 3) {
     );
   }
   await redis.flushdb();
+  await deleteSandboxIndex();
   sends.length = 0;
   authAttempts.clear();
 }

@@ -2,11 +2,23 @@ import { Router } from "express";
 import { z } from "zod";
 import { EmailStatus, type Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import { HttpError } from "../middleware/errorHandler.js";
+import { searchEmails } from "../services/searchIndex.js";
+
+const pagination = {
+  page: z.coerce.number().int().positive().max(1000).default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+};
 
 const listEmailsSchema = z.object({
   status: z.enum(["scheduled", "sent"]),
-  page: z.coerce.number().int().positive().default(1),
-  limit: z.coerce.number().int().positive().max(100).default(20),
+  ...pagination,
+});
+
+const searchEmailsSchema = z.object({
+  q: z.string().trim().min(1).max(200),
+  status: z.enum(["scheduled", "sent"]).optional(),
+  ...pagination,
 });
 
 // The Scheduled tab reads soonest first, and the Sent tab reads most recent first.
@@ -22,6 +34,23 @@ const TABS = {
 } satisfies Record<string, { statuses: EmailStatus[]; orderBy: Prisma.EmailOrderByWithRelationInput }>;
 
 export const emailsRouter = Router();
+
+// Full-text search over subject, recipient and body, served by Elasticsearch.
+emailsRouter.get("/search", async (req, res) => {
+  const { q, status, page, limit } = searchEmailsSchema.parse(req.query);
+  try {
+    const result = await searchEmails(res.locals.userId, {
+      query: q,
+      statuses: status ? TABS[status].statuses : undefined,
+      page,
+      limit,
+    });
+    res.json({ ...result, page, limit });
+  } catch (error) {
+    console.error("Search failed:", error instanceof Error ? error.message : error);
+    throw new HttpError(503, "Search is unavailable right now. The email lists still work.");
+  }
+});
 
 emailsRouter.get("/", async (req, res) => {
   const { status, page, limit } = listEmailsSchema.parse(req.query);

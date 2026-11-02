@@ -4,10 +4,13 @@ import { EmailStatus } from "./generated/prisma/client.js";
 import { prisma } from "./lib/prisma.js";
 import { createWorkerConnection, redis } from "./lib/redis.js";
 import { EMAIL_QUEUE_NAME, type EmailJobData, emailQueue } from "./queues/emailQueue.js";
+import { requestEmailIndex, requestFullReindex, searchIndexQueue } from "./queues/searchIndexQueue.js";
+import { startSearchIndexWorker } from "./searchIndexWorker.js";
 import { isRetryableSendError, sendEmail } from "./services/mailer.js";
 import { notifyRateLimitReached } from "./services/rateLimitNotifier.js";
 import { createRateLimiter, type SendScope } from "./services/rateLimiter.js";
 import { INTERRUPTED_ERROR, reconcileEmails } from "./services/reconcile.js";
+import { ensureSearchIndex } from "./services/searchIndex.js";
 
 const connection = createWorkerConnection();
 // Uses the worker's own connection, which waits through a Redis outage instead of failing.
@@ -52,6 +55,7 @@ async function processEmail(job: Job<EmailJobData>, token?: string) {
       if (!token) throw new Error("Job has no lock token");
       const retryAt = new Date(Date.now() + slot.delayMs);
       await prisma.email.update({ where: { id: email.id }, data: { scheduledAt: retryAt } });
+      void requestEmailIndex([email.id]);
       await job.moveToDelayed(retryAt.getTime(), token);
       throw new DelayedError();
     }
@@ -76,6 +80,7 @@ async function processEmail(job: Job<EmailJobData>, token?: string) {
       where: { id: email.id, status: EmailStatus.SENDING },
       data: { status: EmailStatus.FAILED, error: INTERRUPTED_ERROR },
     });
+    void requestEmailIndex([email.id]);
     console.log(`Skipped email ${email.id}, already ${email.status}`);
     return;
   }
@@ -92,6 +97,7 @@ async function processEmail(job: Job<EmailJobData>, token?: string) {
       where: { id: email.id },
       data: { status: willRetry ? EmailStatus.SCHEDULED : EmailStatus.FAILED, error: String(error) },
     });
+    void requestEmailIndex([email.id]);
     throw willRetry ? error : new UnrecoverableError(String(error));
   }
 
@@ -106,6 +112,7 @@ async function processEmail(job: Job<EmailJobData>, token?: string) {
       error: null,
     },
   });
+  void requestEmailIndex([email.id]);
   console.log(`Sent email ${email.id} to ${email.recipient}`);
 }
 
@@ -129,11 +136,26 @@ worker.on("error", (error) => {
 // Fires on startup and every time Redis comes back, so lost jobs are restored without polling.
 redis.on("ready", () => void reconcileEmails());
 
+const searchIndexWorker = startSearchIndexWorker();
+
+// A missing index (first run, or Elasticsearch lost its data) is created and filled from Postgres.
+// If Elasticsearch is down now, the first search update does this instead.
+async function prepareSearchIndex() {
+  try {
+    if (await ensureSearchIndex()) await requestFullReindex();
+  } catch (error) {
+    console.error("Search index not ready yet:", error instanceof Error ? error.message : error);
+  }
+}
+void prepareSearchIndex();
+
 async function shutdown(signal: string) {
   console.log(`${signal} received, shutting down worker`);
   // Waits for sends in progress to finish, so a normal stop never interrupts an email.
   await worker.close();
+  await searchIndexWorker.close();
   await emailQueue.close();
+  await searchIndexQueue.close();
   await prisma.$disconnect();
   await connection.quit();
   await redis.quit();
